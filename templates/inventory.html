@@ -1,0 +1,353 @@
+{% extends "base.html" %}
+{% block title %}Inventory Management{% endblock %}
+{% block page_title %}Inventory Management{% endblock %}
+{% block page_subtitle %}Add, edit, restock, delete &amp; monitor real-time stock quantities across 1,862+ SKUs{% endblock %}
+
+{% block content %}
+<!-- Summary Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+        <div class="stat-card">
+            <div class="stat-label">Total SKUs</div>
+            <div class="stat-value">{{ "{:,}".format(summary.total or 0) }}</div>
+            <div class="stat-sub">Catalog products tracked</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-sky">
+            <div class="stat-label">Total Units in Stock</div>
+            <div class="stat-value">{{ "{:,}".format(summary.total_units or 0) }}</div>
+            <div class="stat-sub">Across 4 regional hubs</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-amber">
+            <div class="stat-label">Low Stock Items</div>
+            <div class="stat-value text-warning">{{ summary.low_count or 0 }}</div>
+            <div class="stat-sub">At or below reorder level</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-red">
+            <div class="stat-label">Out of Stock</div>
+            <div class="stat-value text-danger">{{ summary.out_count or 0 }}</div>
+            <div class="stat-sub">Immediate replenishment needed</div>
+        </div>
+    </div>
+</div>
+
+<!-- Transparency Note -->
+<div class="source-note mb-3">
+    <i class="bi bi-info-circle-fill text-primary me-1"></i>
+    <strong>Dataset Transparency:</strong> Product catalog, categories, pricing &amp; historical sales come directly from the real Tableau Sample Superstore CSV. Because the original dataset lacks stock-on-hand counts, initial <code>available_stock</code> and <code>reorder_level</code> values are loaded from the separate <code>dataset/inventory_stock.csv</code> file (clearly marked) and update live as you record sales or restock.
+</div>
+
+<!-- Toolbar: Search, Filter & Add Product -->
+<div class="panel-card mb-4">
+    <div class="panel-body py-3">
+        <form method="GET" action="{{ url_for('inventory') }}" class="row g-2 align-items-end">
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-semibold text-muted mb-1">Search Products</label>
+                <input type="text" name="search" value="{{ search }}" class="form-control form-control-sm" placeholder="Product ID, name, sub-category, or store...">
+            </div>
+            <div class="col-lg-2 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Category</label>
+                <select name="category" class="form-select form-select-sm">
+                    <option value="">All Categories</option>
+                    {% for c in categories %}
+                    <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-lg-2 col-md-3">
+                <label class="form-label small fw-semibold text-muted mb-1">Stock Status</label>
+                <select name="status" class="form-select form-select-sm">
+                    <option value="">All Statuses</option>
+                    <option value="out" {% if status == 'out' %}selected{% endif %}>Out of Stock (0)</option>
+                    <option value="low" {% if status == 'low' %}selected{% endif %}>Low Stock</option>
+                    <option value="healthy" {% if status == 'healthy' %}selected{% endif %}>Healthy Stock</option>
+                </select>
+            </div>
+            <div class="col-lg-4 d-flex gap-2 flex-wrap justify-content-lg-end">
+                <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+                <a href="{{ url_for('inventory') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
+                <a href="{{ url_for('export_inventory') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-download me-1"></i>CSV</a>
+                <button type="button" class="btn btn-sm btn-primary-navy" data-bs-toggle="modal" data-bs-target="#addProductModal">
+                    <i class="bi bi-plus-circle me-1"></i> Add Product
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Products Table -->
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-list-ul text-primary"></i> Product Inventory Ledger</h5>
+            <p class="panel-subtitle">Showing {{ products|length }} of {{ "{:,}".format(total) }} matching products (Page {{ page }} of {{ total_pages }})</p>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-custom">
+            <thead>
+                <tr>
+                    <th>Product ID</th>
+                    <th>Product Name</th>
+                    <th>Category / Sub-Cat</th>
+                    <th>Store</th>
+                    <th class="text-end">Unit Price</th>
+                    <th class="text-center">Stock</th>
+                    <th class="text-center">Reorder Lvl</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td class="fw-semibold text-nowrap">
+                        <a href="{{ url_for('prediction', product_id=p.product_id) }}" class="text-decoration-none" style="color:var(--navy-900);">{{ p.product_id }}</a>
+                    </td>
+                    <td>
+                        <div class="fw-medium">{{ p.product_name[:46] }}{% if p.product_name|length > 46 %}…{% endif %}</div>
+                        <small class="text-muted">Hist. Sold: {{ p.historical_units_sold }} units</small>
+                    </td>
+                    <td>
+                        <span class="badge bg-light text-dark border">{{ p.category }}</span>
+                        <div class="small text-muted">{{ p.sub_category }}</div>
+                    </td>
+                    <td class="text-nowrap small">{{ p.store_id }}</td>
+                    <td class="text-end fw-semibold">${{ "{:,.2f}".format(p.unit_price) }}</td>
+                    <td class="text-center fw-bold fs-6 {% if p.available_stock == 0 %}text-danger{% elif p.available_stock <= p.reorder_level %}text-warning{% else %}text-success{% endif %}">
+                        {{ p.available_stock }}
+                    </td>
+                    <td class="text-center text-muted">{{ p.reorder_level }}</td>
+                    <td class="text-center">
+                        {% if p.available_stock == 0 %}
+                        <span class="status-badge status-out"><i class="bi bi-x-circle-fill"></i> Out of Stock</span>
+                        {% elif p.available_stock <= p.reorder_level %}
+                        <span class="status-badge status-low"><i class="bi bi-exclamation-triangle-fill"></i> Low Stock</span>
+                        {% else %}
+                        <span class="status-badge status-healthy"><i class="bi bi-check-circle-fill"></i> Healthy</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-success" title="Restock"
+                                onclick="openRestockModal('{{ p.product_id }}', '{{ p.product_name|replace("'", "\\'") }}', {{ p.available_stock }}, {{ p.reorder_level }})">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary" title="Edit Product"
+                                onclick='openEditModal({{ {"product_id": p.product_id, "product_name": p.product_name, "category": p.category, "sub_category": p.sub_category, "store_id": p.store_id, "unit_price": p.unit_price, "available_stock": p.available_stock, "reorder_level": p.reorder_level, "lead_time_days": p.lead_time_days}|tojson }})'>
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <form method="POST" action="{{ url_for('delete_product', product_id=p.product_id) }}" class="d-inline"
+                              onsubmit="return confirm('Delete product {{ p.product_id }} from inventory?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center py-4 text-muted">No products match your search criteria.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination -->
+    {% if total_pages > 1 %}
+    <div class="panel-header border-top border-bottom-0 justify-content-center">
+        <nav>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('inventory', page=page-1, search=search, category=category, status=status) }}">Previous</a>
+                </li>
+                <li class="page-item active"><span class="page-link">{{ page }} / {{ total_pages }}</span></li>
+                <li class="page-item {% if page >= total_pages %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('inventory', page=page+1, search=search, category=category, status=status) }}">Next</a>
+                </li>
+            </ul>
+        </nav>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Add Product Modal -->
+<div class="modal fade" id="addProductModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('add_product') }}">
+                <div class="modal-header" style="background:var(--navy-900);color:#fff;">
+                    <h5 class="modal-title"><i class="bi bi-plus-circle me-2"></i>Add New Product</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Product ID *</label>
+                            <input type="text" name="product_id" class="form-control" placeholder="e.g. TEC-PH-9001" required>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small fw-semibold">Product Name *</label>
+                            <input type="text" name="product_name" class="form-control" placeholder="Wireless Noise-Canceling Headset" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Category *</label>
+                            <select name="category" class="form-select" required>
+                                {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Sub-Category *</label>
+                            <select name="sub_category" class="form-select" required>
+                                {% for sc in sub_categories %}<option value="{{ sc }}">{{ sc }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Store Hub</label>
+                            <select name="store_id" class="form-select">
+                                {% for s in stores %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Unit Price ($) *</label>
+                            <input type="number" step="0.01" min="0.01" name="unit_price" class="form-control" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Initial Stock *</label>
+                            <input type="number" min="0" name="available_stock" class="form-control" value="25" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Reorder Level *</label>
+                            <input type="number" min="1" name="reorder_level" class="form-control" value="10" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Lead Time (Days)</label>
+                            <input type="number" min="1" name="lead_time_days" class="form-control" value="7" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary-navy">Save Product</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div class="modal fade" id="editProductModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form method="POST" id="editProductForm">
+                <div class="modal-header" style="background:var(--navy-900);color:#fff;">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>Update Product: <span id="editPidLabel"></span></h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-12">
+                            <label class="form-label small fw-semibold">Product Name *</label>
+                            <input type="text" name="product_name" id="editName" class="form-control" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Category</label>
+                            <select name="category" id="editCategory" class="form-select">
+                                {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Sub-Category</label>
+                            <select name="sub_category" id="editSubCategory" class="form-select">
+                                {% for sc in sub_categories %}<option value="{{ sc }}">{{ sc }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Store Hub</label>
+                            <select name="store_id" id="editStore" class="form-select">
+                                {% for s in stores %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Unit Price ($)</label>
+                            <input type="number" step="0.01" min="0" name="unit_price" id="editPrice" class="form-control" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Available Stock</label>
+                            <input type="number" min="0" name="available_stock" id="editStock" class="form-control" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Reorder Level</label>
+                            <input type="number" min="1" name="reorder_level" id="editReorder" class="form-control" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Lead Time (Days)</label>
+                            <input type="number" min="1" name="lead_time_days" id="editLead" class="form-control" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary-navy">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Restock Modal -->
+<div class="modal fade" id="restockModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="POST" id="restockForm">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title"><i class="bi bi-box-arrow-in-down me-2"></i>Restock Inventory</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2" id="restockProdLabel"></p>
+                    <div class="alert alert-light border small mb-3" id="restockStatusInfo"></div>
+                    <label class="form-label small fw-semibold">Quantity to Add *</label>
+                    <input type="number" name="quantity_add" id="restockQty" class="form-control" min="1" required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success"><i class="bi bi-check-lg me-1"></i>Confirm Restock</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openEditModal(p) {
+    document.getElementById("editProductForm").action = "/inventory/update/" + encodeURIComponent(p.product_id);
+    document.getElementById("editPidLabel").textContent = p.product_id;
+    document.getElementById("editName").value = p.product_name;
+    document.getElementById("editCategory").value = p.category;
+    document.getElementById("editSubCategory").value = p.sub_category;
+    document.getElementById("editStore").value = p.store_id;
+    document.getElementById("editPrice").value = p.unit_price;
+    document.getElementById("editStock").value = p.available_stock;
+    document.getElementById("editReorder").value = p.reorder_level;
+    document.getElementById("editLead").value = p.lead_time_days;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("editProductModal")).show();
+}
+
+function openRestockModal(pid, name, currentStock, reorderLvl) {
+    document.getElementById("restockForm").action = "/inventory/restock/" + encodeURIComponent(pid);
+    document.getElementById("restockProdLabel").innerHTML = "<strong>" + pid + "</strong> — " + name;
+    const suggested = Math.max(15, reorderLvl * 2 - currentStock);
+    document.getElementById("restockStatusInfo").innerHTML =
+        "Current Stock: <strong>" + currentStock + "</strong> &nbsp;|&nbsp; Reorder Level: <strong>" + reorderLvl +
+        "</strong><br>Suggested Quick Replenishment: <strong>+" + suggested + " units</strong>";
+    document.getElementById("restockQty").value = suggested;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("restockModal")).show();
+}
+</script>
+{% endblock %}

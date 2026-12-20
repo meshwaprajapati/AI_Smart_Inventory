@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Sales Management{% endblock %}
+{% block page_title %}Sales Management{% endblock %}
+{% block page_subtitle %}Record daily sales with automatic stock deduction &amp; explore complete sales history{% endblock %}
+
+{% block content %}
+<!-- KPI Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+        <div class="stat-card">
+            <div class="stat-label">Total Orders</div>
+            <div class="stat-value">{{ "{:,}".format(kpi.total_orders or 0) }}</div>
+            <div class="stat-sub">Real + recorded transactions</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-sky">
+            <div class="stat-label">Total Units Sold</div>
+            <div class="stat-value">{{ "{:,}".format(kpi.total_units or 0) }}</div>
+            <div class="stat-sub">Cumulative quantity sold</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-green">
+            <div class="stat-label">Total Revenue</div>
+            <div class="stat-value text-success">${{ "{:,.2f}".format(kpi.total_revenue or 0) }}</div>
+            <div class="stat-sub">Net after discounts</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="stat-card accent-amber">
+            <div class="stat-label">Live Recorded Sales</div>
+            <div class="stat-value">{{ kpi.live_entries or 0 }}</div>
+            <div class="stat-sub">Entries added via this portal</div>
+        </div>
+    </div>
+</div>
+
+<!-- Record Daily Sale Form -->
+<div class="panel-card mb-4">
+    <div class="panel-header" style="background:linear-gradient(90deg, #eff6ff, #ffffff);">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-cart-plus-fill text-primary"></i> Record New Daily Sale</h5>
+            <p class="panel-subtitle">Validates available stock, auto-computes revenue, updates inventory &amp; triggers low-stock warnings</p>
+        </div>
+    </div>
+    <div class="panel-body">
+        <form method="POST" action="{{ url_for('record_sale') }}" class="row g-3 align-items-end">
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-semibold">Select Product *</label>
+                <select name="product_id" id="saleProductSelect" class="form-select" required onchange="updateSalePreview()">
+                    <option value="">— Choose a product —</option>
+                    {% for p in products_dropdown %}
+                    <option value="{{ p.product_id }}"
+                            data-price="{{ p.unit_price }}"
+                            data-stock="{{ p.available_stock }}"
+                            data-store="{{ p.store_id }}"
+                            {% if p.available_stock == 0 %}disabled{% endif %}>
+                        {{ p.product_id }} | {{ p.product_name[:38] }} (Stock: {{ p.available_stock }} &bull; ${{ "%.2f"|format(p.unit_price) }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-lg-2 col-md-3 col-6">
+                <label class="form-label small fw-semibold">Sale Date *</label>
+                <input type="date" name="sale_date" value="{{ today_date }}" class="form-control" required>
+            </div>
+            <div class="col-lg-1 col-md-3 col-6">
+                <label class="form-label small fw-semibold">Qty *</label>
+                <input type="number" name="units_sold" id="saleQty" min="1" value="1" class="form-control" required oninput="updateSalePreview()">
+            </div>
+            <div class="col-lg-1 col-md-3 col-6">
+                <label class="form-label small fw-semibold">Disc. %</label>
+                <input type="number" name="discount" id="saleDiscount" min="0" max="80" step="1" value="0" class="form-control" oninput="updateSalePreview()">
+            </div>
+            <div class="col-lg-2 col-md-3 col-6">
+                <label class="form-label small fw-semibold">Store Hub</label>
+                <select name="store_id" id="saleStore" class="form-select">
+                    <option value="ST-EAST">ST-EAST (East)</option>
+                    <option value="ST-WEST">ST-WEST (West)</option>
+                    <option value="ST-CENT">ST-CENT (Central)</option>
+                    <option value="ST-SOUTH">ST-SOUTH (South)</option>
+                </select>
+            </div>
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label small fw-semibold">Segment</label>
+                <select name="segment" class="form-select">
+                    <option value="Consumer">Consumer</option>
+                    <option value="Corporate">Corporate</option>
+                    <option value="Home Office">Home Office</option>
+                </select>
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top">
+                <div id="salePreview" class="small text-muted">
+                    Select a product to preview unit price, remaining stock &amp; calculated total revenue.
+                </div>
+                <button type="submit" class="btn btn-primary-navy px-4">
+                    <i class="bi bi-check2-circle me-1"></i> Record Sale &amp; Deduct Stock
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Filter Bar + Sales History Table -->
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-clock-history text-primary"></i> Sales History Ledger</h5>
+            <p class="panel-subtitle">Showing {{ sales_rows|length }} of {{ "{:,}".format(total) }} transactions (Page {{ page }} of {{ total_pages }})</p>
+        </div>
+        <form method="GET" action="{{ url_for('sales') }}" class="d-flex gap-2 flex-wrap align-items-center">
+            <input type="text" name="search" value="{{ search }}" class="form-control form-control-sm" style="width:200px;" placeholder="Order ID, Product ID...">
+            <select name="category" class="form-select form-select-sm" style="width:150px;">
+                <option value="">All Categories</option>
+                {% for c in categories %}
+                <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+            </select>
+            <select name="type" class="form-select form-select-sm" style="width:130px;">
+                <option value="">All Entries</option>
+                <option value="live" {% if entry_type == 'live' %}selected{% endif %}>Live Only</option>
+                <option value="historical" {% if entry_type == 'historical' %}selected{% endif %}>Historical</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+            <a href="{{ url_for('export_sales') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-download me-1"></i>Export CSV</a>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-custom">
+            <thead>
+                <tr>
+                    <th>Order ID</th>
+                    <th>Date</th>
+                    <th>Product</th>
+                    <th>Store / Region</th>
+                    <th class="text-center">Qty</th>
+                    <th class="text-end">Unit Price</th>
+                    <th class="text-center">Disc.</th>
+                    <th class="text-end">Revenue</th>
+                    <th class="text-center">Source</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in sales_rows %}
+                <tr>
+                    <td class="fw-semibold text-nowrap">{{ s.order_id }}</td>
+                    <td class="text-nowrap small">{{ s.sale_date }}</td>
+                    <td>
+                        <div class="fw-medium">{{ s.product_name[:40] }}{% if s.product_name|length > 40 %}…{% endif %}</div>
+                        <small class="text-muted">{{ s.product_id }} &bull; {{ s.sub_category }}</small>
+                    </td>
+                    <td class="small text-nowrap">{{ s.store_id }} <span class="text-muted">({{ s.region }})</span></td>
+                    <td class="text-center fw-bold">{{ s.units_sold }}</td>
+                    <td class="text-end">${{ "{:,.2f}".format(s.unit_price) }}</td>
+                    <td class="text-center small text-muted">{{ "%.0f"|format(s.discount * 100) }}%</td>
+                    <td class="text-end text-success fw-bold">${{ "{:,.2f}".format(s.revenue) }}</td>
+                    <td class="text-center">
+                        {% if s.is_live_entry == 1 %}
+                        <span class="status-badge status-healthy">Live</span>
+                        {% else %}
+                        <span class="status-badge status-info">Dataset</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center py-4 text-muted">No sales records found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if total_pages > 1 %}
+    <div class="panel-header border-top border-bottom-0 justify-content-center">
+        <ul class="pagination pagination-sm mb-0">
+            <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+                <a class="page-link" href="{{ url_for('sales', page=page-1, search=search, category=category, type=entry_type) }}">Previous</a>
+            </li>
+            <li class="page-item active"><span class="page-link">{{ page }} / {{ total_pages }}</span></li>
+            <li class="page-item {% if page >= total_pages %}disabled{% endif %}">
+                <a class="page-link" href="{{ url_for('sales', page=page+1, search=search, category=category, type=entry_type) }}">Next</a>
+            </li>
+        </ul>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function updateSalePreview() {
+    const sel = document.getElementById("saleProductSelect");
+    const opt = sel.options[sel.selectedIndex];
+    const preview = document.getElementById("salePreview");
+    if (!opt || !opt.value) {
+        preview.textContent = "Select a product to preview unit price, remaining stock & calculated total revenue.";
+        return;
+    }
+    const price = parseFloat(opt.dataset.price || 0);
+    const stock = parseInt(opt.dataset.stock || 0);
+    const store = opt.dataset.store || "ST-EAST";
+    document.getElementById("saleStore").value = store;
+    const qty = Math.max(1, parseInt(document.getElementById("saleQty").value || 1));
+    const disc = Math.min(80, Math.max(0, parseFloat(document.getElementById("saleDiscount").value || 0)));
+    const effPrice = price * (1 - disc / 100);
+    const total = effPrice * qty;
+    const after = stock - qty;
+    const warn = after < 0
+        ? '<span class="text-danger fw-bold ms-2"><i class="bi bi-x-circle"></i> Insufficient stock!</span>'
+        : '<span class="text-primary ms-2">Stock after sale: <strong>' + after + '</strong></span>';
+    preview.innerHTML =
+        'Base Price: <strong>' + formatCurrency(price) + '</strong> &nbsp;|&nbsp; ' +
+        'Total Revenue: <strong class="text-success fs-6">' + formatCurrency(total) + '</strong> &nbsp;|&nbsp; ' + warn;
+}
+</script>
+{% endblock %}

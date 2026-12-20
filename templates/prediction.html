@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+{% block title %}AI Sales Prediction{% endblock %}
+{% block page_title %}AI Sales Prediction &amp; Smart Reorder{% endblock %}
+{% block page_subtitle %}Forecast future sales using trained {{ best_model_name }} model (Time-based validation cutoff: {{ cutoff_date }}){% endblock %}
+
+{% block content %}
+<!-- Horizon Switcher & Summary KPIs -->
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div class="btn-group shadow-sm" role="group">
+        <a href="{{ url_for('prediction', horizon=7, category=category, risk=risk_filter, search=search) }}"
+           class="btn btn-sm {% if horizon == 7 %}btn-primary-navy{% else %}btn-light border{% endif %}">
+            <i class="bi bi-calendar-week me-1"></i> Next 7 Days Forecast
+        </a>
+        <a href="{{ url_for('prediction', horizon=30, category=category, risk=risk_filter, search=search) }}"
+           class="btn btn-sm {% if horizon == 30 %}btn-primary-navy{% else %}btn-light border{% endif %}">
+            <i class="bi bi-calendar-month me-1"></i> Next 30 Days Forecast
+        </a>
+    </div>
+    <a href="{{ url_for('export_forecast') }}" class="btn btn-sm btn-outline-success">
+        <i class="bi bi-download me-1"></i> Download Forecast CSV
+    </a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card">
+            <div class="stat-label">Predicted {{ horizon }}-Day Units</div>
+            <div class="stat-value">{{ "{:,.1f}".format(active_fc.total_predicted_units) }}</div>
+            <div class="stat-sub"><i class="bi bi-cpu text-primary"></i> 7D: {{ "{:,.0f}".format(fc7.total_predicted_units) }} &bull; 30D: {{ "{:,.0f}".format(fc30.total_predicted_units) }}</div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card accent-green">
+            <div class="stat-label">Projected {{ horizon }}-Day Revenue</div>
+            <div class="stat-value text-success">${{ "{:,.0f}".format(active_fc.total_predicted_revenue) }}</div>
+            <div class="stat-sub">Based on sub-category avg selling prices</div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card accent-red">
+            <div class="stat-label">Products At Risk (Stock)</div>
+            <div class="stat-value text-danger">{{ at_risk_count }}</div>
+            <div class="stat-sub">{{ monitor_count }} more may run low within 30 days</div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="stat-card accent-amber">
+            <div class="stat-label">Suggested Reorder Qty</div>
+            <div class="stat-value">{{ "{:,}".format(total_reorder_units) }}</div>
+            <div class="stat-sub">Units recommended across filtered SKUs</div>
+        </div>
+    </div>
+</div>
+
+<!-- Single Product Deep-Dive Forecast (if selected) -->
+{% if selected_product %}
+<div class="panel-card mb-4 border-primary">
+    <div class="panel-header" style="background:var(--blue-50);">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-bullseye text-primary"></i> Product-Level Forecast: {{ selected_product.product_id }}</h5>
+            <p class="panel-subtitle">{{ selected_product.product_name }} ({{ selected_product.category }} / {{ selected_product.sub_category }})</p>
+        </div>
+        <a href="{{ url_for('prediction', horizon=horizon) }}" class="btn btn-sm btn-outline-secondary">Close Detail</a>
+    </div>
+    <div class="panel-body">
+        <div class="row g-3 align-items-center">
+            <div class="col-lg-8">
+                <div class="chart-container" style="height:260px;"><canvas id="productDetailChart"></canvas></div>
+            </div>
+            <div class="col-lg-4">
+                <ul class="list-group list-group-flush small border rounded">
+                    <li class="list-group-item d-flex justify-content-between"><span>Current Available Stock</span><strong>{{ selected_product.available_stock }} units</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>Predicted 7-Day Demand</span><strong class="text-primary">{{ selected_product.pred_7d }} units</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>Predicted 30-Day Demand</span><strong class="text-primary">{{ selected_product.pred_30d }} units</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>Estimated 30D Revenue</span><strong class="text-success">${{ "{:,.2f}".format(selected_product.est_30d_revenue) }}</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>Est. Days Until Stockout</span><strong>{{ selected_product.days_until_stockout }} days</strong></li>
+                    <li class="list-group-item d-flex justify-content-between bg-light"><span>Suggested Reorder Qty</span><strong class="text-danger">+{{ selected_product.suggested_reorder }} units</strong></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Forecast Graphs Row -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-graph-up-arrow text-primary"></i> Next {{ horizon }}-Day Daily Demand Forecast</h5>
+                    <p class="panel-subtitle">Recursive ML forecast disaggregated via real day-of-week demand weights</p>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="futureForecastChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-activity text-primary"></i> Actual vs Predicted Sales (Test Set)</h5>
+                    <p class="panel-subtitle">Unseen chronological hold-out data after {{ cutoff_date }}</p>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="predActualChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Interactive Custom What-If Predictor + Model Comparison -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-sliders text-primary"></i> Live AI Demand Simulator</h5>
+                    <p class="panel-subtitle">Run live inference directly on <code>models/best_model.pkl</code></p>
+                </div>
+            </div>
+            <div class="panel-body">
+                <form id="customPredictForm" class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Sub-Category</label>
+                        <select id="cpSubCat" class="form-select form-select-sm">
+                            {% for sc in sub_categories %}<option value="{{ sc }}">{{ sc }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Target Week Date</label>
+                        <input type="date" id="cpDate" value="2026-12-21" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Unit Price ($)</label>
+                        <input type="number" id="cpPrice" value="85" step="1" min="1" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Discount (%)</label>
+                        <input type="number" id="cpDisc" value="10" min="0" max="80" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Last Week Sales</label>
+                        <input type="number" id="cpLag1" value="22" min="0" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-12 mt-2">
+                        <button type="submit" class="btn btn-sm btn-primary-navy w-100">
+                            <i class="bi bi-lightning-charge-fill me-1"></i> Predict Demand Now
+                        </button>
+                    </div>
+                </form>
+                <div id="customPredictResult" class="mt-3 p-3 rounded border bg-light small d-none"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-award-fill text-warning"></i> ML Model Comparison Table</h5>
+                    <p class="panel-subtitle">All 3 regressors evaluated on identical chronological split</p>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-custom">
+                    <thead>
+                        <tr>
+                            <th>Model</th>
+                            <th class="text-end">MAE</th>
+                            <th class="text-end">MSE</th>
+                            <th class="text-end">RMSE</th>
+                            <th class="text-end">R² Score</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in all_models_metrics %}
+                        <tr {% if m.name == best_model_name %}class="table-primary"{% endif %}>
+                            <td class="fw-semibold">
+                                {{ m.name }}
+                                {% if m.name == best_model_name %}<span class="badge bg-primary ms-1">Best</span>{% endif %}
+                            </td>
+                            <td class="text-end">{{ "%.2f"|format(m.mae) }}</td>
+                            <td class="text-end">{{ "%.2f"|format(m.mse) }}</td>
+                            <td class="text-end">{{ "%.2f"|format(m.rmse) }}</td>
+                            <td class="text-end fw-bold">{{ "%.4f"|format(m.r2) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-3 py-2 small text-muted border-top">
+                <i class="bi bi-shield-check text-success me-1"></i> Strict time-based split prevents future data leakage.
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Product-wise Predictions & Smart Reorder Table -->
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-table text-primary"></i> Product-Wise Sales Prediction &amp; Reorder Recommendations</h5>
+            <p class="panel-subtitle">Showing top {{ prod_forecasts|length }} of {{ "{:,}".format(total_prod_matches) }} products — click any Product ID for its 30-day curve</p>
+        </div>
+        <form method="GET" action="{{ url_for('prediction') }}" class="d-flex gap-2 flex-wrap">
+            <input type="hidden" name="horizon" value="{{ horizon }}">
+            <input type="text" name="search" value="{{ search }}" class="form-control form-control-sm" style="width:180px;" placeholder="Search product...">
+            <select name="category" class="form-select form-select-sm" style="width:145px;">
+                <option value="">All Categories</option>
+                {% for c in categories %}<option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select>
+            <select name="risk" class="form-select form-select-sm" style="width:140px;">
+                <option value="">All Risk Levels</option>
+                <option value="Out of Stock" {% if risk_filter == 'Out of Stock' %}selected{% endif %}>Out of Stock</option>
+                <option value="Low Stock" {% if risk_filter == 'Low Stock' %}selected{% endif %}>Low Stock</option>
+                <option value="Monitor" {% if risk_filter == 'Monitor' %}selected{% endif %}>Monitor (≤30D)</option>
+                <option value="Healthy" {% if risk_filter == 'Healthy' %}selected{% endif %}>Healthy</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-custom">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th class="text-center">Current Stock</th>
+                    <th class="text-end">Pred. 7D</th>
+                    <th class="text-end">Pred. 30D</th>
+                    <th class="text-end">Est. 30D Rev</th>
+                    <th class="text-center">Days Left</th>
+                    <th class="text-center">Suggest Reorder</th>
+                    <th class="text-center">Risk Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in prod_forecasts %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('prediction', horizon=horizon, product_id=r.product_id) }}" class="fw-semibold text-decoration-none" style="color:var(--navy-900);">
+                            {{ r.product_id }}
+                        </a>
+                        <div class="small text-muted">{{ r.product_name[:42] }}{% if r.product_name|length > 42 %}…{% endif %}</div>
+                    </td>
+                    <td class="text-center fw-bold {% if r.available_stock == 0 %}text-danger{% elif r.risk_status == 'Low Stock' %}text-warning{% endif %}">
+                        {{ r.available_stock }}
+                    </td>
+                    <td class="text-end">{{ "%.2f"|format(r.pred_7d) }}</td>
+                    <td class="text-end fw-semibold text-primary">{{ "%.2f"|format(r.pred_30d) }}</td>
+                    <td class="text-end text-success">${{ "{:,.2f}".format(r.est_30d_revenue) }}</td>
+                    <td class="text-center small">{% if r.days_until_stockout >= 999 %}999+{% else %}{{ r.days_until_stockout }}d{% endif %}</td>
+                    <td class="text-center">
+                        {% if r.suggested_reorder > 0 %}
+                        <span class="fw-bold text-danger">+{{ r.suggested_reorder }}</span>
+                        {% else %}
+                        <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-center">
+                        {% if r.risk_status == 'Out of Stock' %}
+                        <span class="status-badge status-out">Out of Stock</span>
+                        {% elif r.risk_status == 'Low Stock' %}
+                        <span class="status-badge status-low">Low Stock</span>
+                        {% elif r.risk_status == 'Monitor' %}
+                        <span class="status-badge status-info">Monitor</span>
+                        {% else %}
+                        <span class="status-badge status-healthy">Healthy</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center py-4 text-muted">No matching products found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const dailyForecast = {{ active_fc.daily_series|tojson }};
+const actualVsPred = {{ actual_vs_pred|tojson }};
+
+new Chart(document.getElementById("futureForecastChart"), {
+    type: "bar",
+    data: {
+        labels: dailyForecast.map(d => d.label),
+        datasets: [{
+            label: "Predicted Daily Units",
+            data: dailyForecast.map(d => d.units),
+            backgroundColor: "rgba(29, 78, 216, 0.82)",
+            borderRadius: 5
+        }]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true } }
+    }
+});
+
+new Chart(document.getElementById("predActualChart"), {
+    type: "line",
+    data: {
+        labels: actualVsPred.map(x => x.period),
+        datasets: [
+            { label: "Actual", data: actualVsPred.map(x => x.actual), borderColor: "#0b1e3b", borderWidth: 2.2, pointRadius: 2.5, tension: 0.25 },
+            { label: "Predicted", data: actualVsPred.map(x => x.predicted), borderColor: "#3b82f6", borderDash: [6, 4], borderWidth: 2.2, pointRadius: 2.5, tension: 0.25 }
+        ]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true }, x: { ticks: { maxTicksLimit: 9 } } }
+    }
+});
+
+{% if selected_product %}
+const selCurve = {{ selected_curve|tojson }};
+new Chart(document.getElementById("productDetailChart"), {
+    type: "line",
+    data: {
+        labels: selCurve.map(x => x.date),
+        datasets: [
+            { label: "Daily Predicted Demand", data: selCurve.map(x => x.demand), borderColor: "#1d4ed8", backgroundColor: "rgba(29,78,216,0.15)", fill: true, yAxisID: "y", tension: 0.3 },
+            { label: "Projected Remaining Stock", data: selCurve.map(x => x.projected_stock), borderColor: "#dc2626", borderDash: [5,4], yAxisID: "y1", tension: 0.2 }
+        ]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            y: { beginAtZero: true, position: "left", title: { display: true, text: "Demand (units)" } },
+            y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, title: { display: true, text: "Stock (units)" } }
+        }
+    }
+});
+{% endif %}
+
+// Live custom ML simulator
+document.getElementById("customPredictForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const resBox = document.getElementById("customPredictResult");
+    resBox.classList.remove("d-none");
+    resBox.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Running inference on trained model...';
+    const payload = {
+        sub_category: document.getElementById("cpSubCat").value,
+        target_date: document.getElementById("cpDate").value,
+        unit_price: document.getElementById("cpPrice").value,
+        discount: document.getElementById("cpDisc").value,
+        lag_1: document.getElementById("cpLag1").value
+    };
+    const resp = await fetch("{{ url_for('api_predict_custom') }}", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+    const out = await resp.json();
+    resBox.innerHTML =
+        '<div class="d-flex justify-content-between mb-1"><strong class="text-primary">' + out.sub_category + ' (' + out.category + ')</strong><span class="badge bg-dark">' + out.model + '</span></div>' +
+        '<div class="row text-center g-2 mt-1">' +
+        '<div class="col-4"><div class="p-2 bg-white rounded border"><strong class="d-block fs-6 text-primary">' + out.predicted_weekly_units + '</strong><span class="text-muted">7-Day Units</span></div></div>' +
+        '<div class="col-4"><div class="p-2 bg-white rounded border"><strong class="d-block fs-6 text-primary">' + out.predicted_30d_units + '</strong><span class="text-muted">30-Day Units</span></div></div>' +
+        '<div class="col-4"><div class="p-2 bg-white rounded border"><strong class="d-block fs-6 text-success">' + formatCurrency(out.predicted_30d_revenue) + '</strong><span class="text-muted">Est. 30D Rev</span></div></div>' +
+        '</div>';
+});
+</script>
+{% endblock %}

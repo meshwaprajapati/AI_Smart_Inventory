@@ -1,0 +1,419 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Executive Dashboard{% endblock %}
+{% block page_subtitle %}Live inventory health, sales analytics &amp; AI-predicted future demand{% endblock %}
+
+{% block content %}
+<!-- Smart Alert Banner -->
+{% if prod_kpi.out_of_stock > 0 or prod_kpi.low_stock > 0 %}
+<div class="alert-banner {% if prod_kpi.out_of_stock > 0 %}danger{% endif %} mb-4">
+    <div class="d-flex align-items-center gap-3">
+        <div class="stat-icon {% if prod_kpi.out_of_stock > 0 %}red{% else %}amber{% endif %}" style="width:40px;height:40px;">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+        </div>
+        <div>
+            <strong style="color:var(--navy-900);">Smart Inventory Alert:</strong>
+            <span class="small text-secondary ms-1">
+                <strong>{{ prod_kpi.out_of_stock }}</strong> products are <span class="text-danger fw-semibold">out of stock</span> and
+                <strong>{{ prod_kpi.low_stock }}</strong> products are <span class="text-warning fw-semibold">low on stock</span>.
+                Review AI-suggested reorder quantities immediately to avoid lost sales.
+            </span>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('inventory', status='out') }}" class="btn btn-sm btn-outline-danger">View Out of Stock</a>
+        <a href="{{ url_for('prediction', risk='Low Stock') }}" class="btn btn-sm btn-primary-navy">AI Reorder Plan</a>
+    </div>
+</div>
+{% endif %}
+
+<!-- KPI Cards Row -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Total Products</div>
+                    <div class="stat-value">{{ "{:,}".format(prod_kpi.total_products) }}</div>
+                </div>
+                <div class="stat-icon navy"><i class="bi bi-boxes"></i></div>
+            </div>
+            <div class="stat-sub"><i class="bi bi-check2-circle text-primary"></i> Across 3 categories</div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card accent-sky">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Total Units Sold</div>
+                    <div class="stat-value">{{ "{:,}".format(sales_kpi.total_units) }}</div>
+                </div>
+                <div class="stat-icon sky"><i class="bi bi-bag-check-fill"></i></div>
+            </div>
+            <div class="stat-sub"><i class="bi bi-receipt text-info"></i> {{ "{:,}".format(sales_kpi.total_orders) }} orders</div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card accent-green">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Total Revenue</div>
+                    <div class="stat-value">${{ "{:,.0f}".format(sales_kpi.total_revenue / 1000) }}k</div>
+                </div>
+                <div class="stat-icon green"><i class="bi bi-currency-dollar"></i></div>
+            </div>
+            <div class="stat-sub"><i class="bi bi-arrow-up-right text-success"></i> ${{ "{:,.0f}".format(sales_kpi.total_revenue) }} exact</div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Available Stock</div>
+                    <div class="stat-value">{{ "{:,}".format(prod_kpi.total_stock) }}</div>
+                </div>
+                <div class="stat-icon"><i class="bi bi-archive-fill"></i></div>
+            </div>
+            <div class="stat-sub"><i class="bi bi-geo-alt text-primary"></i> 4 regional hubs</div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card accent-red">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Low / Out Stock</div>
+                    <div class="stat-value text-danger">{{ prod_kpi.low_stock + prod_kpi.out_of_stock }}</div>
+                </div>
+                <div class="stat-icon red"><i class="bi bi-exclamation-octagon-fill"></i></div>
+            </div>
+            <div class="stat-sub"><span class="text-danger fw-semibold">{{ prod_kpi.out_of_stock }} out</span> &bull; {{ prod_kpi.low_stock }} low</div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="stat-card accent-amber">
+            <div class="stat-header">
+                <div>
+                    <div class="stat-label">Next 30D Forecast</div>
+                    <div class="stat-value">{{ "{:,.0f}".format(fc30.total_predicted_units) }}</div>
+                </div>
+                <div class="stat-icon amber"><i class="bi bi-stars"></i></div>
+            </div>
+            <div class="stat-sub"><i class="bi bi-graph-up text-warning"></i> Est. ${{ "{:,.0f}".format(fc30.total_predicted_revenue / 1000) }}k rev</div>
+        </div>
+    </div>
+</div>
+
+<!-- Row 1: Monthly Revenue + Inventory Distribution -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-bar-chart-line-fill text-primary"></i> Monthly Revenue Trend</h5>
+                    <p class="panel-subtitle">Real historical revenue &amp; unit volume aggregated from SQLite sales table</p>
+                </div>
+                <span class="status-badge status-info">2015–2018 + Live</span>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="monthlyRevenueChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-pie-chart-fill text-primary"></i> Inventory Distribution</h5>
+                    <p class="panel-subtitle">Products grouped by stock health status</p>
+                </div>
+            </div>
+            <div class="panel-body d-flex flex-column justify-content-center">
+                <div class="chart-container" style="height:240px;"><canvas id="inventoryStatusChart"></canvas></div>
+                <div class="d-flex justify-content-around text-center mt-3 pt-2 border-top small">
+                    <div><strong class="d-block text-success">{{ prod_kpi.total_products - prod_kpi.low_stock - prod_kpi.out_of_stock }}</strong><span class="text-muted">Healthy</span></div>
+                    <div><strong class="d-block text-warning">{{ prod_kpi.low_stock }}</strong><span class="text-muted">Low Stock</span></div>
+                    <div><strong class="d-block text-danger">{{ prod_kpi.out_of_stock }}</strong><span class="text-muted">Out of Stock</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Row 2: Daily Sales + Actual vs Predicted -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-calendar-week text-primary"></i> Daily Sales (Recent 45 Active Days)</h5>
+                    <p class="panel-subtitle">Daily units sold including any newly recorded live sales</p>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="dailySalesChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-cpu text-primary"></i> Actual vs Predicted Sales</h5>
+                    <p class="panel-subtitle">{{ best_model_name }} on chronological hold-out test set (R² = {{ "%.4f"|format(model_metrics.r2) }})</p>
+                </div>
+                <a href="{{ url_for('prediction') }}" class="btn btn-sm btn-outline-primary">Full Forecast</a>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="actualVsPredChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Row 3: Product-wise Sales + Urgent Stock Alerts & Best Sellers -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-5">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-bar-chart-fill text-primary"></i> Top Sub-Categories by Units Sold</h5>
+                    <p class="panel-subtitle">Product-group sales distribution across store hubs</p>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="chart-container"><canvas id="subCategoryChart"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-trophy-fill text-warning"></i> Best-Selling Products</h5>
+                    <p class="panel-subtitle">Highest volume products from historical + live sales</p>
+                </div>
+                <a href="{{ url_for('sales') }}" class="btn btn-sm btn-outline-secondary">All Sales</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-custom">
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Category</th>
+                            <th class="text-end">Units Sold</th>
+                            <th class="text-end">Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in best_sellers %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('prediction', product_id=p.product_id) }}" class="fw-semibold text-decoration-none" style="color:var(--navy-900);">
+                                    {{ p.product_name[:42] }}{% if p.product_name|length > 42 %}…{% endif %}
+                                </a>
+                                <div class="small text-muted">{{ p.product_id }} &bull; {{ p.sub_category }}</div>
+                            </td>
+                            <td><span class="status-badge status-info">{{ p.category }}</span></td>
+                            <td class="text-end fw-bold">{{ "{:,}".format(p.units) }}</td>
+                            <td class="text-end text-success fw-semibold">${{ "{:,.2f}".format(p.revenue) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Urgent Reorder Table -->
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-shield-exclamation text-danger"></i> Urgent Low-Stock &amp; Out-of-Stock Alerts</h5>
+            <p class="panel-subtitle">Prioritized by historical demand velocity — click Restock to replenish immediately</p>
+        </div>
+        <a href="{{ url_for('inventory', status='low') }}" class="btn btn-sm btn-outline-danger">Manage All Alerts</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-custom">
+            <thead>
+                <tr>
+                    <th>Product ID</th>
+                    <th>Product Name</th>
+                    <th>Category</th>
+                    <th class="text-center">Current Stock</th>
+                    <th class="text-center">Reorder Level</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-end">Quick Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for a in urgent_alerts %}
+                <tr>
+                    <td class="fw-semibold text-nowrap">{{ a.product_id }}</td>
+                    <td>{{ a.product_name[:48] }}{% if a.product_name|length > 48 %}…{% endif %}</td>
+                    <td><span class="text-muted small">{{ a.sub_category }}</span></td>
+                    <td class="text-center fw-bold {% if a.available_stock == 0 %}text-danger{% else %}text-warning{% endif %}">{{ a.available_stock }}</td>
+                    <td class="text-center text-muted">{{ a.reorder_level }}</td>
+                    <td class="text-center">
+                        {% if a.available_stock == 0 %}
+                        <span class="status-badge status-out"><i class="bi bi-x-circle-fill"></i> Out of Stock</span>
+                        {% else %}
+                        <span class="status-badge status-low"><i class="bi bi-exclamation-triangle-fill"></i> Low Stock</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{{ url_for('inventory', search=a.product_id) }}" class="btn btn-sm btn-primary-navy">
+                            <i class="bi bi-plus-lg"></i> Restock
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">All products have healthy stock levels!</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+fetch("{{ url_for('api_dashboard_charts') }}")
+    .then(r => r.json())
+    .then(data => {
+        // 1. Monthly Revenue Chart
+        new Chart(document.getElementById("monthlyRevenueChart"), {
+            type: "line",
+            data: {
+                labels: data.monthly.labels,
+                datasets: [{
+                    label: "Monthly Revenue ($)",
+                    data: data.monthly.revenue,
+                    borderColor: "#0b1e3b",
+                    backgroundColor: "rgba(37, 99, 235, 0.14)",
+                    borderWidth: 2.5,
+                    pointRadius: 2.5,
+                    fill: true,
+                    tension: 0.32
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    tooltip: { callbacks: { label: ctx => " Revenue: " + formatCurrency(ctx.parsed.y) } }
+                },
+                scales: {
+                    y: { beginAtZero: true, ticks: { callback: v => "$" + (v/1000).toFixed(0) + "k" } },
+                    x: { ticks: { maxTicksLimit: 12 } }
+                }
+            }
+        });
+
+        // 2. Inventory Distribution Doughnut
+        new Chart(document.getElementById("inventoryStatusChart"), {
+            type: "doughnut",
+            data: {
+                labels: ["Healthy Stock", "Low Stock", "Out of Stock"],
+                datasets: [{
+                    data: [data.inventory_status.healthy, data.inventory_status.low, data.inventory_status.out_of_stock],
+                    backgroundColor: ["#059669", "#f59e0b", "#dc2626"],
+                    borderWidth: 2,
+                    borderColor: "#ffffff"
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: "66%",
+                plugins: { legend: { position: "bottom" } }
+            }
+        });
+
+        // 3. Daily Sales Bar/Line
+        new Chart(document.getElementById("dailySalesChart"), {
+            type: "bar",
+            data: {
+                labels: data.daily.labels,
+                datasets: [{
+                    label: "Units Sold",
+                    data: data.daily.units,
+                    backgroundColor: "rgba(37, 99, 235, 0.78)",
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { beginAtZero: true },
+                    x: { ticks: { maxTicksLimit: 10 } }
+                }
+            }
+        });
+
+        // 4. Actual vs Predicted (ML Model Test Period)
+        new Chart(document.getElementById("actualVsPredChart"), {
+            type: "line",
+            data: {
+                labels: data.actual_vs_pred.map(x => x.period),
+                datasets: [
+                    {
+                        label: "Actual Weekly Units",
+                        data: data.actual_vs_pred.map(x => x.actual),
+                        borderColor: "#0b1e3b",
+                        backgroundColor: "#0b1e3b",
+                        borderWidth: 2.3,
+                        pointRadius: 3,
+                        tension: 0.25
+                    },
+                    {
+                        label: "Predicted Weekly Units",
+                        data: data.actual_vs_pred.map(x => x.predicted),
+                        borderColor: "#3b82f6",
+                        backgroundColor: "rgba(59, 130, 246, 0.15)",
+                        borderWidth: 2.2,
+                        borderDash: [6, 4],
+                        pointRadius: 2.5,
+                        tension: 0.25,
+                        fill: true
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { beginAtZero: true },
+                    x: { ticks: { maxTicksLimit: 8 } }
+                }
+            }
+        });
+
+        // 5. Sub-Category Horizontal Bar Chart
+        new Chart(document.getElementById("subCategoryChart"), {
+            type: "bar",
+            data: {
+                labels: data.subcategories.labels,
+                datasets: [{
+                    label: "Units Sold",
+                    data: data.subcategories.units,
+                    backgroundColor: [
+                        "#0b1e3b", "#122a52", "#1b3b6f", "#1d4ed8", "#2563eb",
+                        "#3b82f6", "#60a5fa", "#0284c7", "#0ea5e9", "#38bdf8"
+                    ],
+                    borderRadius: 5
+                }]
+            },
+            options: {
+                indexAxis: "y",
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { beginAtZero: true } }
+            }
+        });
+    });
+</script>
+{% endblock %}

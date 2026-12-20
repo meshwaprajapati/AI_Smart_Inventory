@@ -1,0 +1,63 @@
+{
+  "dataset": {
+    "source": "Tableau Sample Superstore (https://raw.githubusercontent.com/leonism/sample-superstore/master/data/superstore.csv)",
+    "cleaned_orders": 9994,
+    "unique_products": 1862,
+    "date_min": "2015-01-03",
+    "date_max": "2018-12-30",
+    "total_units": 37873,
+    "total_revenue": 2297200.65
+  },
+  "validation": {
+    "method": "Chronological (Time-Based) 80/20 Split",
+    "granularity": "Weekly Sub-Category Demand (17 Sub-Categories)",
+    "cutoff_date": "2018-05-14",
+    "train_samples": 2125,
+    "test_samples": 544,
+    "num_features": 24
+  },
+  "best_model": "Random Forest Regressor",
+  "model_comparison": [
+    {
+      "name": "Linear Regression",
+      "mae": 8.5629,
+      "mse": 142.4765,
+      "rmse": 11.9364,
+      "r2": 0.5626
+    },
+    {
+      "name": "Decision Tree Regressor",
+      "mae": 8.822,
+      "mse": 155.6683,
+      "rmse": 12.4767,
+      "r2": 0.5221
+    },
+    {
+      "name": "Random Forest Regressor",
+      "mae": 7.9111,
+      "mse": 127.4186,
+      "rmse": 11.288,
+      "r2": 0.6088
+    }
+  ],
+  "category_accuracy": [
+    {
+      "category": "Furniture",
+      "mae": 6.58,
+      "rmse": 8.66,
+      "r2": 0.5577
+    },
+    {
+      "category": "Office Supplies",
+      "mae": 8.73,
+      "rmse": 12.44,
+      "r2": 0.6227
+    },
+    {
+      "category": "Technology",
+      "mae": 7.39,
+      "rmse": 10.89,
+      "r2": 0.5488
+    }
+  ]
+}

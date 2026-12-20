@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}Analytics & Reports{% endblock %}
+{% block page_title %}Analytics &amp; ML Evaluation Reports{% endblock %}
+{% block page_subtitle %}Matplotlib &amp; Seaborn analysis, model accuracy metrics, regional hub performance &amp; CSV exports{% endblock %}
+
+{% block content %}
+<!-- Quick Download Actions -->
+<div class="panel-card mb-4">
+    <div class="panel-body d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+            <h5 class="fw-bold mb-1" style="color:var(--navy-900);"><i class="bi bi-file-earmark-arrow-down-fill text-primary me-2"></i>Export Executive Reports (CSV)</h5>
+            <p class="small text-muted mb-0">Download live SQLite records, smart reorder schedules, or ML forecast outputs for Excel / Power BI.</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{{ url_for('export_sales') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-file-earmark-spreadsheet me-1"></i>Sales Report CSV</a>
+            <a href="{{ url_for('export_inventory') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-boxes me-1"></i>Inventory &amp; Reorder CSV</a>
+            <a href="{{ url_for('export_forecast') }}" class="btn btn-sm btn-primary-navy"><i class="bi bi-graph-up-arrow me-1"></i>AI Forecast CSV</a>
+        </div>
+    </div>
+</div>
+
+<!-- Dataset & Transparency Card -->
+<div class="source-note mb-4">
+    <strong><i class="bi bi-database-check me-1"></i> Dataset Source &amp; Field Transparency:</strong>
+    Real historical transactions loaded from <strong>Tableau Sample Superstore</strong>
+    (<code>https://raw.githubusercontent.com/leonism/sample-superstore/master/data/superstore.csv</code>) —
+    <strong>9,994 cleaned orders</strong> spanning <strong>2015-01-03 to 2018-12-30</strong> (806 non-order metadata rows removed, 11 missing Burlington VT postal codes imputed cleanly).
+    <br>
+    <span class="mt-1 d-inline-block">
+        <strong>Derived fields:</strong> <code>Unit Price = Sales / Quantity</code>, <code>Store ID</code> mapped from <code>Region</code>. &nbsp;|&nbsp;
+        <strong>Modeled separately:</strong> <code>Available Stock</code> &amp; <code>Reorder Level</code> are NOT in the original Superstore dataset and are stored separately in <code>dataset/inventory_stock.csv</code>.
+    </span>
+</div>
+
+<!-- ML Evaluation Summary + Regional Store Hubs -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-cpu-fill text-primary"></i> Model Accuracy &amp; Evaluation Report</h5>
+                    <p class="panel-subtitle">Chronological 80/20 split &bull; Weekly Sub-Category Demand (24 features)</p>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-custom">
+                    <thead>
+                        <tr>
+                            <th>Model</th>
+                            <th class="text-end">MAE</th>
+                            <th class="text-end">MSE</th>
+                            <th class="text-end">RMSE</th>
+                            <th class="text-end">R² Score</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in all_models_metrics %}
+                        <tr {% if m.name == best_model_name %}class="table-primary"{% endif %}>
+                            <td class="fw-semibold">{{ m.name }}{% if m.name == best_model_name %} <span class="badge bg-primary ms-1">Selected</span>{% endif %}</td>
+                            <td class="text-end">{{ "%.2f"|format(m.mae) }}</td>
+                            <td class="text-end">{{ "%.2f"|format(m.mse) }}</td>
+                            <td class="text-end">{{ "%.2f"|format(m.rmse) }}</td>
+                            <td class="text-end fw-bold">{{ "%.4f"|format(m.r2) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="p-3 border-top">
+                <div class="small fw-semibold text-muted mb-2">Category-Wise Test Performance ({{ best_model_name }})</div>
+                <div class="row g-2 text-center small">
+                    {% for c in category_accuracy %}
+                    <div class="col-4">
+                        <div class="border rounded p-2 bg-light">
+                            <strong class="d-block" style="color:var(--navy-900);">{{ c.category }}</strong>
+                            <span class="text-primary fw-bold">R² {{ "%.3f"|format(c.r2) }}</span>
+                            <div class="text-muted">MAE {{ c.mae }} | RMSE {{ c.rmse }}</div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="panel-card h-100">
+            <div class="panel-header">
+                <div>
+                    <h5 class="panel-title"><i class="bi bi-geo-alt-fill text-primary"></i> Regional Store Hub Performance</h5>
+                    <p class="panel-subtitle">Store IDs mapped transparently from source <code>Region</code> column</p>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-custom">
+                    <thead>
+                        <tr>
+                            <th>Store ID</th>
+                            <th>Region</th>
+                            <th class="text-end">Orders</th>
+                            <th class="text-end">Units</th>
+                            <th class="text-end">Revenue</th>
+                            <th class="text-end">Profit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in region_stats %}
+                        <tr>
+                            <td class="fw-semibold">{{ s.store_id }}</td>
+                            <td>{{ s.region }}</td>
+                            <td class="text-end">{{ "{:,}".format(s.orders) }}</td>
+                            <td class="text-end">{{ "{:,}".format(s.units) }}</td>
+                            <td class="text-end text-success fw-semibold">${{ "{:,.2f}".format(s.revenue) }}</td>
+                            <td class="text-end {% if s.profit >= 0 %}text-primary{% else %}text-danger{% endif %}">${{ "{:,.2f}".format(s.profit) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Matplotlib / Seaborn Plots Gallery -->
+<h5 class="fw-bold mb-3" style="color:var(--navy-900);"><i class="bi bi-images text-primary me-2"></i>Data Science &amp; ML Visualizations (Matplotlib &amp; Seaborn)</h5>
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/ml_model_comparison.png') }}" alt="ML Model Comparison">
+            <div class="caption"><strong>1. ML Model Comparison (MAE, RMSE, R²)</strong>Random Forest Regressor outperforms Linear Regression and Decision Tree on unseen future weeks.</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/ml_actual_vs_predicted.png') }}" alt="Actual vs Predicted">
+            <div class="caption"><strong>2. Actual vs Predicted Weekly Demand</strong>Time-series alignment and sub-category parity scatter plot on chronological hold-out set.</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/eda_monthly_revenue.png') }}" alt="Monthly Revenue EDA">
+            <div class="caption"><strong>3. Monthly Revenue &amp; Units Sold Trend</strong>Clear seasonal Q4 retail spikes across all 4 years (2015–2018).</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/eda_category_sales.png') }}" alt="Category Sales EDA">
+            <div class="caption"><strong>4. Sub-Category Revenue &amp; Volume Breakdown</strong>Seaborn comparative horizontal bar analysis across Technology, Furniture &amp; Office Supplies.</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/eda_correlation_heatmap.png') }}" alt="Correlation Heatmap">
+            <div class="caption"><strong>5. Engineered Feature Correlation Heatmap</strong>Relationships between lagged sales, rolling averages, price, discount &amp; seasonality.</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="report-img-card">
+            <img src="{{ url_for('static', filename='images/ml_feature_importance.png') }}" alt="Feature Importance">
+            <div class="caption"><strong>6. Top Feature Importances</strong>Historical rolling demand, lagged volume, product diversity &amp; seasonality drive predictions.</div>
+        </div>
+    </div>
+</div>
+
+<!-- Restock Audit Log -->
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h5 class="panel-title"><i class="bi bi-journal-check text-primary"></i> Recent Inventory Restock Audit Log</h5>
+            <p class="panel-subtitle">Tracks manual and AI-guided replenishments recorded inside the app</p>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-custom">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Product ID</th>
+                    <th>Product Name</th>
+                    <th class="text-center">Prev Stock</th>
+                    <th class="text-center">Added</th>
+                    <th class="text-center">New Stock</th>
+                    <th>By User</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in reorder_logs %}
+                <tr>
+                    <td class="small text-muted">{{ log.restocked_at }}</td>
+                    <td class="fw-semibold">{{ log.product_id }}</td>
+                    <td>{{ log.product_name[:44] }}</td>
+                    <td class="text-center">{{ log.previous_stock }}</td>
+                    <td class="text-center text-success fw-bold">+{{ log.quantity_added }}</td>
+                    <td class="text-center fw-bold">{{ log.new_stock }}</td>
+                    <td class="small">@{{ log.restocked_by }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">No restock actions recorded yet. Use the Inventory page to replenish low-stock products!</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

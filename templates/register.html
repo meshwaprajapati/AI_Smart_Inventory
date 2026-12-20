@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register | AI Smart Inventory</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+</head>
+<body class="auth-page">
+<div class="auth-card">
+    <div class="auth-hero">
+        <div class="auth-hero-content">
+            <div class="d-flex align-items-center gap-3 mb-4">
+                <div class="brand-icon" style="width:46px;height:46px;font-size:1.4rem;">
+                    <i class="bi bi-cpu-fill"></i>
+                </div>
+                <div>
+                    <h4 class="mb-0 fw-bold text-white">SmartInv AI</h4>
+                    <small class="text-info opacity-75">Retail Demand Intelligence Platform</small>
+                </div>
+            </div>
+            <h2 class="fw-bold mb-3">Create Your Account</h2>
+            <p class="text-white-50 mb-4" style="font-size:0.9rem;">
+                Get instant access to smart stock tracking, live sales recording, automated reorder suggestions, and AI-powered forecasting dashboards.
+            </p>
+            <div class="auth-feature-item">
+                <div class="auth-feature-icon"><i class="bi bi-boxes text-info"></i></div>
+                <div>
+                    <strong class="d-block text-white small">Full Inventory CRUD</strong>
+                    <span class="text-white-50" style="font-size:0.78rem;">Add, edit, restock, delete, and search 1,800+ SKUs seamlessly.</span>
+                </div>
+            </div>
+            <div class="auth-feature-item mb-0">
+                <div class="auth-feature-icon"><i class="bi bi-file-earmark-spreadsheet text-success"></i></div>
+                <div>
+                    <strong class="d-block text-white small">Exportable Reports</strong>
+                    <span class="text-white-50" style="font-size:0.78rem;">Download live sales, inventory risk, and AI forecast CSV reports.</span>
+                </div>
+            </div>
+        </div>
+        <div class="auth-hero-content pt-4 mt-3 border-top border-light border-opacity-10">
+            <small class="text-white-50"><i class="bi bi-lock-fill me-1"></i> Passwords are stored securely with salted hashing</small>
+        </div>
+    </div>
+
+    <div class="auth-form-panel">
+        <div class="mb-3">
+            <h3 class="fw-bold mb-1" style="color:var(--navy-900);">Register New User</h3>
+            <p class="text-muted small mb-0">Fill in the details below to create your manager account.</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, msg in messages %}
+                <div class="alert alert-{{ category }} py-2 px-3 small mb-3" role="alert">{{ msg }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('register') }}">
+            <div class="mb-2">
+                <label class="form-label small fw-semibold text-secondary">Full Name</label>
+                <input type="text" name="full_name" class="form-control" placeholder="Jane Doe" required>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-secondary">Username</label>
+                    <input type="text" name="username" class="form-control" placeholder="janedoe" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-secondary">Email</label>
+                    <input type="email" name="email" class="form-control" placeholder="jane@company.com" required>
+                </div>
+            </div>
+            <div class="row g-2 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-secondary">Password</label>
+                    <input type="password" name="password" class="form-control" placeholder="Min 6 chars" required minlength="6">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-secondary">Confirm Password</label>
+                    <input type="password" name="confirm_password" class="form-control" placeholder="Re-enter password" required minlength="6">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary-navy w-100 py-2 mb-3">
+                <i class="bi bi-person-plus-fill me-1"></i> Create Account
+            </button>
+        </form>
+
+        <p class="text-center small text-muted mb-0">
+            Already registered?
+            <a href="{{ url_for('login') }}" class="fw-semibold text-decoration-none" style="color:var(--blue-600);">Sign in here</a>
+        </p>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
